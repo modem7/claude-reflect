@@ -163,8 +163,15 @@ async function refreshBand($: EngineInterface) {
   await update($, pending, () => mine)
 }
 
+/** ~/.claude. Windows apps often run with no HOME, so USERPROFILE stands in. */
+async function claudeHome($: EngineInterface) {
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''
+  return `${home}/.claude`
+}
+
+/** Global rules get their own file under rules/, so a synced or shared CLAUDE.md never picks them up. */
 async function fileFor($: EngineInterface, scope: 'global' | 'project', root: string) {
-  if (scope === 'global') return `${(await $.env.get('HOME')) ?? ''}/.claude/CLAUDE.md`
+  if (scope === 'global') return `${await claudeHome($)}/rules/learned.md`
   return `${root}/CLAUDE.md`
 }
 
@@ -190,7 +197,9 @@ async function record($: EngineInterface, v: Verdict, root: string, isExplicit: 
     await saveItems($, list)
     return
   }
-  const target = await readText($, await fileFor($, v.scope, root))
+  let target = await readText($, await fileFor($, v.scope, root))
+  // A global rule may already be written by hand in CLAUDE.md.
+  if (v.scope === 'global') target += `\n${await readText($, `${await claudeHome($)}/CLAUDE.md`)}`
   const isKnown = target
     .split('\n')
     .some(line => /^\s*[-*] /.test(line) && similarity(line.replace(/^\s*[-*]\s+/, ''), v.rule) >= SAME)
@@ -388,7 +397,7 @@ export const register: Register = (on, options) => {
               <Button
                 key={`save:${l.id}`}
                 variant="primary"
-                label={l.scope === 'project' ? 'Save to ./CLAUDE.md' : 'Save to ~/.claude/CLAUDE.md'}
+                label={l.scope === 'project' ? 'Save to ./CLAUDE.md' : 'Save to ~/.claude/rules/learned.md'}
                 onPress={() => saveTo($, l, l.scope)}
               />
               <Button
