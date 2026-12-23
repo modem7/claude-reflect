@@ -12,12 +12,16 @@ type Opts = {
   files?: Record<string, string>
   root?: () => string
   box?: string
+  env?: Record<string, string>
 }
+
+/** The engine hands fs hooks a platform path: on Windows /repo/x arrives with a drive letter and backslashes. */
+const posix = (path: string) => path.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
 
 function world(on: On, opts: Opts = {}) {
   const clock = mock.clock(on, { now: Date.parse('2026-10-02T12:00:00Z') })
   mock.store(on, {})
-  mock.env(on, { HOME: '/home/u' })
+  mock.env(on, opts.env ?? { HOME: '/home/u' })
   const files: Record<string, string> = { ...(opts.files ?? {}) }
   const asked: string[] = []
   const systems: string[] = []
@@ -33,10 +37,10 @@ function world(on: On, opts: Opts = {}) {
   })
   on('session.messages', async () => ok([{ role: 'assistant', text: 'I used npm to install it.', toolUses: [] }]))
   on('session.root', async () => ok(opts.root?.() ?? '/repo'))
-  on('fs.exists', async ($, e) => ok(e.path in files))
-  on('fs.read', async ($, e) => ok(files[e.path] ?? ''))
+  on('fs.exists', async ($, e) => ok(posix(e.path) in files))
+  on('fs.read', async ($, e) => ok(files[posix(e.path)] ?? ''))
   on('fs.write', async ($, e) => {
-    files[e.path] = e.text
+    files[posix(e.path)] = e.text
     return VOID
   })
   on('prompt.read', async () => ok({ text: opts.box ?? '', cursor: 0 }))
@@ -220,4 +224,61 @@ test('broken markers in the target file block the write', async ($, on) => {
   await press($, 'save:')
   expect(w.files['/repo/CLAUDE.md']).toBe(broken)
   expect(await rows($)).toEqual(['reflect · "Use pnpm, not npm, in this repo"'])
+})
+
+const ENGLISH = { is_rule: true, rule: 'Answer in English', scope: 'global', confidence: 0.9 }
+
+test('a global rule is saved to rules/learned.md, leaving ~/.claude/CLAUDE.md alone', async ($, on) => {
+  const w = world(on, {
+    verdicts: { 'always answer in English': ENGLISH },
+    files: { '/home/u/.claude/CLAUDE.md': '# Mine\n' },
+  })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/rules/learned.md']).toContain('- Answer in English\n<!-- end claude-reflect -->')
+  expect(w.files['/home/u/.claude/CLAUDE.md']).toBe('# Mine\n')
+})
+
+test('without HOME (Windows) a global rule goes under USERPROFILE', async ($, on) => {
+  const w = world(on, { verdicts: { 'always answer in English': ENGLISH }, env: { USERPROFILE: 'C:/Users/u' } })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/Users/u/.claude/rules/learned.md']).toContain('- Answer in English')
+})
+
+test('a global rule already in ~/.claude/CLAUDE.md is not offered again', async ($, on) => {
+  const w = world(on, {
+    verdicts: { 'always answer in English': ENGLISH },
+    files: { '/home/u/.claude/CLAUDE.md': '- Answer in English\n' },
+  })
+  await start($)
+  await say($, w, 'always answer in English')
+  expect(await rows($)).toEqual([])
+})
+
+test('each machine saves to its own file, so synced machines never edit the same one', async ($, on) => {
+  const w = world(on, { verdicts: { 'always answer in English': ENGLISH }, env: { HOME: '/home/u', COMPUTERNAME: 'Host-A' } })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/rules/learned-host-a.md']).toContain('- Answer in English')
+})
+
+test('without a host name variable /etc/hostname names the file', async ($, on) => {
+  const w = world(on, { verdicts: { 'always answer in English': ENGLISH }, files: { '/etc/hostname': 'host-b\n' } })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/rules/learned-host-b.md']).toContain('- Answer in English')
+})
+
+test('a project rule in a session rooted at ~/.claude does not touch the global CLAUDE.md', async ($, on) => {
+  const w = world(on, { verdicts: { 'нет, используй pnpm': PNPM }, root: () => '/home/u/.claude' })
+  await start($)
+  await say($, w, 'нет, используй pnpm')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/CLAUDE.md']).toBeUndefined()
+  expect(w.files['/home/u/.claude/rules/learned.md']).toContain('- Use pnpm, not npm')
 })
