@@ -24,7 +24,8 @@ were reusable rules ([BACKLOG #1](../BACKLOG.md)). Regex cannot tell a rule from
 
 Two changes from [upstream](https://github.com/BayramAnnakov/claude-reflect):
 
-- Global rules are saved to `~/.claude/rules/learned.md`, not `~/.claude/CLAUDE.md`, so a CLAUDE.md that is synced or
+- Global rules are saved to `~/.claude/rules/learned-<host>.md` (one file per machine, `learned.md` if the machine
+  has no name to go by), not `~/.claude/CLAUDE.md`, so a CLAUDE.md that is synced or
   shared never picks them up. Claude Code loads `rules/` files by itself.
 - `USERPROFILE` is used when `HOME` is empty, as it usually is for apps on Windows.
 
@@ -47,7 +48,7 @@ Use either this or the Python plugin, not both (every correction would be captur
    `{is_rule, rule, scope, confidence}`; anything malformed, below 0.7, multi-line, over 200 characters or
    secret-shaped is dropped.
 3. **The band** - each found rule, full text, with:
-   - **Save to ./CLAUDE.md** or **Save to ~/.claude/rules/learned.md** (the scope the check suggested),
+   - **Save to ./CLAUDE.md** or **Save to my global rules** (the scope the check suggested),
    - **Global instead** / **This repo instead**,
    - **Edit** - puts `remember: <rule>` in an empty prompt box to reword,
    - **Skip**.
@@ -84,5 +85,5 @@ Code config directory) until you decide on them.
 
 ```bash
 claude plugin validate mod
-claude plugin test mod        # 13 tests, mocked model - free
+claude plugin test mod        # 16 tests, mocked model - free
 ```

@@ -257,3 +257,28 @@ test('a global rule already in ~/.claude/CLAUDE.md is not offered again', async 
   await say($, w, 'always answer in English')
   expect(await rows($)).toEqual([])
 })
+
+test('each machine saves to its own file, so synced machines never edit the same one', async ($, on) => {
+  const w = world(on, { verdicts: { 'always answer in English': ENGLISH }, env: { HOME: '/home/u', COMPUTERNAME: 'Host-A' } })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/rules/learned-host-a.md']).toContain('- Answer in English')
+})
+
+test('without a host name variable /etc/hostname names the file', async ($, on) => {
+  const w = world(on, { verdicts: { 'always answer in English': ENGLISH }, files: { '/etc/hostname': 'host-b\n' } })
+  await start($)
+  await say($, w, 'always answer in English')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/rules/learned-host-b.md']).toContain('- Answer in English')
+})
+
+test('a project rule in a session rooted at ~/.claude does not touch the global CLAUDE.md', async ($, on) => {
+  const w = world(on, { verdicts: { 'нет, используй pnpm': PNPM }, root: () => '/home/u/.claude' })
+  await start($)
+  await say($, w, 'нет, используй pnpm')
+  await press($, 'save:')
+  expect(w.files['/home/u/.claude/CLAUDE.md']).toBeUndefined()
+  expect(w.files['/home/u/.claude/rules/learned.md']).toContain('- Use pnpm, not npm')
+})
